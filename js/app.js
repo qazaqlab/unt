@@ -569,6 +569,37 @@ const App = {
     return groups;
   },
 
+  renderTopicFormulaCardsHtml(topic) {
+    if (topic.formulaCards && topic.formulaCards.length > 0) {
+      return `
+        <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(300px, 1fr));gap:10px;">
+          ${topic.formulaCards.map((fc, idx) => `
+            <div style="background:#0b1120;border:1px solid #1e293b;border-left:3px solid #38bdf8;border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;gap:6px;">
+              <div style="font-size:12.5px;font-weight:700;color:#38bdf8;">${idx + 1}. ${fc.name}</div>
+              <div style="background:#070a12;border:1px solid #1e293b;border-radius:8px;padding:10px;text-align:center;overflow-x:auto;color:#f8fafc;">$$${fc.latex}$$</div>
+              ${fc.note ? `<div style="font-size:11.5px;color:#94a3b8;line-height:1.4;">${fc.note}</div>` : ''}
+            </div>
+          `).join("")}
+        </div>
+      `;
+    }
+    return `
+      <div class="formulas-grid">
+        ${(topic.formulas || []).map(f => `<div class="formula-box">$$${f}$$</div>`).join("")}
+      </div>
+    `;
+  },
+
+  toggleSectionFormulas(panelId) {
+    const el = document.getElementById(panelId);
+    if (!el) return;
+    const isHidden = el.style.display === "none";
+    el.style.display = isHidden ? "block" : "none";
+    if (isHidden) {
+      this.renderMathInElement(el);
+    }
+  },
+
   // Pomodoro methods
   formatSeconds(sec) {
     const m = Math.floor(sec / 60).toString().padStart(2, "0");
@@ -805,10 +836,30 @@ const App = {
                     <button class="btn btn-sm btn-primary" onclick="App.selectTopic('${firstUnfinished.code}')">
                       ${secDone === 0 ? 'Бөлімді бастау →' : secComplete ? 'Қайталау →' : 'Жалғастыру →'}
                     </button>
+                    <button class="btn btn-sm btn-accent" onclick="App.toggleSectionFormulas('sec-formulas-${sIdx}')">
+                      Формулалар (${sec.topics.reduce((acc, t) => acc + ((t.formulaCards && t.formulaCards.length) || (t.formulas && t.formulas.length) || 0), 0)})
+                    </button>
                     <button class="btn btn-sm btn-outline" onclick="App.startSectionQuiz('${sec.name.replace(/'/g, "\\'")}')">
                       Бөлім тесті
                     </button>
                   </div>
+                </div>
+
+                <!-- Collapsible Full Formula Sheet for this Section -->
+                <div id="sec-formulas-${sIdx}" style="display:none;background:#070b14;border:1px solid rgba(56,189,248,0.35);border-radius:10px;padding:14px;margin-bottom:14px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                    <div style="font-weight:800;color:#38bdf8;font-size:14.5px;">«${sec.name}» бөлімінің барлық негізгі заңдары мен формулалары</div>
+                    <button class="btn btn-xs btn-outline" onclick="App.toggleSectionFormulas('sec-formulas-${sIdx}')">Жабу</button>
+                  </div>
+                  ${sec.topics.map(t => `
+                    <div style="margin-bottom:14px;">
+                      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:4px;border-bottom:1px solid #1e293b;">
+                        <span style="font-weight:700;color:#f8fafc;font-size:13.5px;">${t.title}</span>
+                        <button class="btn btn-xs btn-outline" onclick="App.selectTopic('${t.code}')">Сабаққа өту →</button>
+                      </div>
+                      ${this.renderTopicFormulaCardsHtml(t)}
+                    </div>
+                  `).join("")}
                 </div>
 
                 <!-- Topics inside this Section in exact specification order -->
@@ -817,6 +868,7 @@ const App = {
                     const tDone = !!completedTopics[t.code];
                     const qCount = ((window.UBT_QUIZIZZ && window.UBT_QUIZIZZ[this.selectedSubject]) || []).filter(q => q.topicCode === t.code).length;
                     const vCount = (t.videos || []).length;
+                    const fCount = (t.formulaCards && t.formulaCards.length) || (t.formulas && t.formulas.length) || 0;
                     const bookPages = t.books?.[0]?.pages || "Оқулық";
                     return `
                       <div onclick="App.selectTopic('${t.code}')" style="cursor:pointer;background:#0b1120;border:1px solid ${tDone ? 'rgba(16,185,129,0.45)' : '#1e293b'};border-left:4px solid ${tDone ? '#10b981' : '#38bdf8'};border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
@@ -828,11 +880,13 @@ const App = {
                           <div style="font-weight:700;color:#f8fafc;font-size:14px;line-height:1.35;">${t.title}</div>
                         </div>
                         <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:11.5px;color:#94a3b8;padding-top:6px;border-top:1px solid #1e293b;">
+                          <span>Формула: <b style="color:#38bdf8;">${fCount}</b></span>
+                          <span>•</span>
                           <span>Кітап: <b style="color:#cbd5e1;">${bookPages}</b></span>
                           <span>•</span>
-                          <span>YouTube: <b style="color:#cbd5e1;">${vCount} видео</b></span>
+                          <span>YouTube: <b style="color:#cbd5e1;">${vCount}</b></span>
                           <span>•</span>
-                          <span>Quizizz: <b style="color:#cbd5e1;">${qCount} тест</b></span>
+                          <span>Quizizz: <b style="color:#cbd5e1;">${qCount}</b></span>
                         </div>
                       </div>
                     `;
@@ -1008,14 +1062,15 @@ const App = {
             </div>
 
             <!-- Extracted Formulas & Summary from the Book -->
-            <div style="margin-top:16px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:14px;">
-              <div style="font-weight:700;color:#38bdf8;font-size:14px;margin-bottom:8px;">Кітаптағы негізгі теориялық конспект пен формулалар түйіні:</div>
-              <div class="easy-explanation-box" style="margin-bottom:12px;">
+            <div id="lesson-sec-formulas" style="margin-top:16px;background:#0f172a;border:1px solid rgba(56,189,248,0.3);border-radius:10px;padding:16px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+                <div style="font-weight:800;color:#38bdf8;font-size:15px;">Осы тақырыптың барлық заңдары мен формулалары (${(activeTopic.formulaCards && activeTopic.formulaCards.length) || (activeTopic.formulas && activeTopic.formulas.length) || 0})</div>
+                <span class="badge badge-blue">${activeTopic.section}</span>
+              </div>
+              <div class="easy-explanation-box" style="margin-bottom:14px;">
                 ${activeTopic.easyExplanation}
               </div>
-              <div class="formulas-grid">
-                ${activeTopic.formulas.map(f => `<div class="formula-box">$$${f}$$</div>`).join("")}
-              </div>
+              ${this.renderTopicFormulaCardsHtml(activeTopic)}
             </div>
           </div>
 
