@@ -8,6 +8,7 @@ const App = {
   activeTab: "dashboard",
   selectedSubject: "phys",
   selectedTopicCode: "PHYS-01",
+  curriculumViewMode: "sections", // "sections" (Карта разделов) or "lesson" (Урок по теме)
   topicSubTab: "theory",
   selectedMonth: 1,
   selectedWeek: 1,
@@ -356,6 +357,44 @@ const App = {
         </div>
       </div>
 
+      <!-- Quick Sections Study Card (Official Spec Order) -->
+      <div class="card" style="margin-bottom:16px;border:1px solid rgba(56,189,248,0.28);">
+        <div class="card-header" style="margin-bottom:10px;">
+          <div>
+            <span class="badge badge-blue">БӨЛІМДЕР БОЙЫНША ОҚУ • РЕСМИ 2026 СПЕЦИФИКАЦИЯ</span>
+            <h3 style="margin:6px 0 2px;">Физика — 10 ресми бөлім, 25 тақырып (ретімен)</h3>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-xs btn-primary" onclick="App.openSectionRoadmap('phys')">Физика (10 бөлім)</button>
+            <button class="btn btn-xs btn-outline" onclick="App.openSectionRoadmap('math')">Математика</button>
+            <button class="btn btn-xs btn-outline" onclick="App.openSectionRoadmap('msl')">Мат. сауаттылық</button>
+            <button class="btn btn-xs btn-outline" onclick="App.openSectionRoadmap('hist')">Қазақстан тарихы</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(220px, 1fr));gap:8px;">
+          ${this.groupTopicsBySection(window.UBT_CURRICULUM.topics.phys || []).map(sec => {
+            const compMap = (this.state && this.state.completedTopics) || {};
+            const doneCnt = sec.topics.filter(t => compMap[t.code]).length;
+            const nextTopic = sec.topics.find(t => !compMap[t.code]) || sec.topics[0];
+            const pct = Math.round((doneCnt / sec.topics.length) * 100);
+            return `
+              <div onclick="App.openTopicDirect('${nextTopic.code}')" style="cursor:pointer;background:#0b1120;border:1px solid ${doneCnt === sec.topics.length ? 'rgba(16,185,129,0.45)' : '#1e293b'};border-radius:10px;padding:10px 12px;transition:0.15s;">
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:#38bdf8;font-weight:700;margin-bottom:4px;">
+                  <span>${sec.name}</span>
+                  <span style="color:${doneCnt === sec.topics.length ? '#10b981' : '#94a3b8'};">${doneCnt}/${sec.topics.length}</span>
+                </div>
+                <div style="font-size:11.5px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px;">
+                  ${sec.topics.map(t => t.title.split('(')[0].replace(/^\d+\s*/, '').trim()).join(' • ')}
+                </div>
+                <div style="height:4px;background:#1e293b;border-radius:4px;overflow:hidden;">
+                  <div style="height:100%;width:${pct}%;background:${doneCnt === sec.topics.length ? '#10b981' : '#38bdf8'};"></div>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+
       <div class="dash-two-col">
         <!-- Left: Today's Mission & Time-Blocking -->
         <div class="card">
@@ -495,11 +534,39 @@ const App = {
     if (!t) return;
     this.selectedSubject = t.subjectId;
     this.selectedTopicCode = code;
+    this.curriculumViewMode = "lesson";
     this.selectedBookIdx = 0;
     this.inlinePdfDoc = null;
     this.inlinePdfFile = null;
     this.switchTab("curriculum");
     window.scrollTo({ top: 0, behavior: "smooth" });
+  },
+
+  openSectionRoadmap(subjId) {
+    if (subjId) this.selectedSubject = subjId;
+    this.curriculumViewMode = "sections";
+    this.switchTab("curriculum");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  },
+
+  setCurriculumViewMode(mode) {
+    this.curriculumViewMode = mode;
+    this.renderCurriculumView();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  },
+
+  groupTopicsBySection(topicsList) {
+    const groups = [];
+    const byName = {};
+    (topicsList || []).forEach(t => {
+      const secName = t.section || "Жалпы бөлім";
+      if (!byName[secName]) {
+        byName[secName] = { name: secName, topics: [] };
+        groups.push(byName[secName]);
+      }
+      byName[secName].topics.push(t);
+    });
+    return groups;
   },
 
   // Pomodoro methods
@@ -655,16 +722,130 @@ const App = {
 
     const subjects = window.UBT_CURRICULUM.meta.subjects;
     const topicsList = window.UBT_CURRICULUM.topics[this.selectedSubject] || [];
+    const sectionGroups = this.groupTopicsBySection(topicsList);
     let activeTopic = topicsList.find(t => t.code === this.selectedTopicCode);
     if (!activeTopic) {
       activeTopic = topicsList[0];
       this.selectedTopicCode = activeTopic.code;
     }
+    const activeIdx = topicsList.findIndex(t => t.code === activeTopic.code);
+    const prevTopic = activeIdx > 0 ? topicsList[activeIdx - 1] : null;
+    const nextTopic = activeIdx >= 0 && activeIdx + 1 < topicsList.length ? topicsList[activeIdx + 1] : null;
 
     const topicQuestions = window.UBT_QUESTIONS.filter(q => q.topic === activeTopic.code || q.subject === this.selectedSubject);
     const topicQuizizz = ((window.UBT_QUIZIZZ && window.UBT_QUIZIZZ[this.selectedSubject]) || []).filter(q => q.topicCode === activeTopic.code);
     const completedTopics = (this.state && this.state.completedTopics) || {};
     const isTopicDone = !!completedTopics[activeTopic.code];
+    const subjDoneCount = topicsList.filter(t => completedTopics[t.code]).length;
+    const subjPct = topicsList.length ? Math.round((subjDoneCount / topicsList.length) * 100) : 0;
+
+    const subjectTabsHtml = `
+      <!-- Subject Switcher -->
+      <div class="subject-tabs" style="margin-bottom:14px;">
+        ${subjects.map(s => {
+          const sTopics = window.UBT_CURRICULUM.topics[s.id] || [];
+          const sSecs = this.groupTopicsBySection(sTopics).length;
+          const doneCount = sTopics.filter(t => completedTopics[t.code]).length;
+          return `
+            <button class="subj-tab ${this.selectedSubject === s.id ? 'active' : ''}" onclick="App.selectSubject('${s.id}')">
+              <span>${s.name}</span>
+              <span class="subj-badge">${sSecs} бөлім • ${doneCount}/${sTopics.length} тақырып</span>
+            </button>
+          `;
+        }).join("")}
+      </div>
+
+      <!-- Mode Switcher & Subject Progress -->
+      <div class="card" style="margin-bottom:16px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <button class="btn btn-sm ${this.curriculumViewMode === 'sections' ? 'btn-primary' : 'btn-outline'}" onclick="App.setCurriculumViewMode('sections')">
+            Бөлімдер картасы (${sectionGroups.length} бөлім)
+          </button>
+          <button class="btn btn-sm ${this.curriculumViewMode === 'lesson' ? 'btn-primary' : 'btn-outline'}" onclick="App.setCurriculumViewMode('lesson')">
+            Ағымдағы сабақ: ${activeTopic.code}
+          </button>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;flex:1;max-width:340px;min-width:200px;">
+          <div style="font-size:12.5px;color:#cbd5e1;white-space:nowrap;">Прогресс: <b>${subjDoneCount}/${topicsList.length}</b> (${subjPct}%)</div>
+          <div style="flex:1;height:8px;background:#1e293b;border-radius:99px;overflow:hidden;">
+            <div style="height:100%;width:${subjPct}%;background:linear-gradient(90deg, #38bdf8, #10b981);"></div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // =========================================================================
+    // VIEW MODE 1: SECTIONS ROADMAP (Strict Official Spec Order: 11_Физика_каз)
+    // =========================================================================
+    if (this.curriculumViewMode === "sections") {
+      container.innerHTML = `
+        ${subjectTabsHtml}
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          ${sectionGroups.map((sec, sIdx) => {
+            const secDone = sec.topics.filter(t => completedTopics[t.code]).length;
+            const secPct = Math.round((secDone / sec.topics.length) * 100);
+            const firstUnfinished = sec.topics.find(t => !completedTopics[t.code]) || sec.topics[0];
+            const secComplete = secDone === sec.topics.length;
+            return `
+              <div class="card" style="border:1px solid ${secComplete ? 'rgba(16,185,129,0.45)' : '#1e293b'};padding:18px;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid #1e293b;">
+                  <div style="flex:1;min-width:240px;">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                      <span class="badge ${secComplete ? 'badge-green' : 'badge-blue'}">${sIdx + 1}-БӨЛІМ</span>
+                      <span style="font-size:12px;color:${secComplete ? '#10b981' : '#94a3b8'};font-weight:700;">
+                        ${secDone} / ${sec.topics.length} тақырып өтілді (${secPct}%)
+                      </span>
+                    </div>
+                    <h3 style="margin:4px 0 8px;font-size:19px;color:#f8fafc;">${sec.name}</h3>
+                    <div style="max-width:360px;height:6px;background:#1e293b;border-radius:99px;overflow:hidden;">
+                      <div style="height:100%;width:${secPct}%;background:${secComplete ? '#10b981' : '#38bdf8'};"></div>
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                    <button class="btn btn-sm btn-primary" onclick="App.selectTopic('${firstUnfinished.code}')">
+                      ${secDone === 0 ? 'Бөлімді бастау →' : secComplete ? 'Қайталау →' : 'Жалғастыру →'}
+                    </button>
+                    <button class="btn btn-sm btn-outline" onclick="App.startSectionQuiz('${sec.name.replace(/'/g, "\\'")}')">
+                      Бөлім тесті
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Topics inside this Section in exact specification order -->
+                <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(290px, 1fr));gap:10px;">
+                  ${sec.topics.map(t => {
+                    const tDone = !!completedTopics[t.code];
+                    const qCount = ((window.UBT_QUIZIZZ && window.UBT_QUIZIZZ[this.selectedSubject]) || []).filter(q => q.topicCode === t.code).length;
+                    const vCount = (t.videos || []).length;
+                    const bookPages = t.books?.[0]?.pages || "Оқулық";
+                    return `
+                      <div onclick="App.selectTopic('${t.code}')" style="cursor:pointer;background:#0b1120;border:1px solid ${tDone ? 'rgba(16,185,129,0.45)' : '#1e293b'};border-left:4px solid ${tDone ? '#10b981' : '#38bdf8'};border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
+                        <div>
+                          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                            <span style="font-size:11.5px;font-weight:700;color:#38bdf8;">${t.code}</span>
+                            <span class="badge ${tDone ? 'badge-green' : 'badge-amber'}" style="font-size:10.5px;">${tDone ? 'Өтілді' : 'Сабақты ашу →'}</span>
+                          </div>
+                          <div style="font-weight:700;color:#f8fafc;font-size:14px;line-height:1.35;">${t.title}</div>
+                        </div>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:11.5px;color:#94a3b8;padding-top:6px;border-top:1px solid #1e293b;">
+                          <span>Кітап: <b style="color:#cbd5e1;">${bookPages}</b></span>
+                          <span>•</span>
+                          <span>YouTube: <b style="color:#cbd5e1;">${vCount} видео</b></span>
+                          <span>•</span>
+                          <span>Quizizz: <b style="color:#cbd5e1;">${qCount} тест</b></span>
+                        </div>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+      this.renderMathInElement(container);
+      return;
+    }
 
     const booksList = (activeTopic.books && activeTopic.books.length > 0) ? activeTopic.books : [
       { title: "ҰБТ-2026 Ресми тест спецификациясы", file: "11_Физика_каз.pdf", pages: "1–2 беттер", startPage: 1, endPage: 2 }
@@ -695,35 +876,37 @@ const App = {
     const completedQuizizzMap = (this.state && this.state.completedQuizizz) || {};
 
     container.innerHTML = `
-      <!-- Subject Switcher -->
-      <div class="subject-tabs">
-        ${subjects.map(s => {
-          const sTopics = window.UBT_CURRICULUM.topics[s.id] || [];
-          const doneCount = sTopics.filter(t => completedTopics[t.code]).length;
-          return `
-            <button class="subj-tab ${this.selectedSubject === s.id ? 'active' : ''}" onclick="App.selectSubject('${s.id}')">
-              <span>${s.name}</span>
-              <span class="subj-badge">${doneCount}/${sTopics.length} тақырып • ${s.maxPoints} балл</span>
-            </button>
-          `;
-        }).join("")}
-      </div>
+      ${subjectTabsHtml}
 
       <div class="curriculum-layout">
-        <!-- Sidebar: Official Specification Topics list -->
+        <!-- Sidebar: Grouped by Official Specification Sections -->
         <div class="topics-sidebar card">
-          <h4 style="margin:0 0 10px;">Ресми 2026 спецификация тақырыптары</h4>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h4 style="margin:0;">Бөлімдер (2026 тәртібі)</h4>
+            <button class="btn btn-xs btn-outline" onclick="App.setCurriculumViewMode('sections')">← Барлығы</button>
+          </div>
           <div class="topics-scroll">
-            ${topicsList.map(t => {
-              const tDone = !!completedTopics[t.code];
-              const qCount = ((window.UBT_QUIZIZZ && window.UBT_QUIZIZZ[this.selectedSubject]) || []).filter(q => q.topicCode === t.code).length;
+            ${sectionGroups.map(sec => {
+              const secDone = sec.topics.filter(t => completedTopics[t.code]).length;
               return `
-                <div class="topic-nav-item ${t.code === activeTopic.code ? 'active' : ''}" onclick="App.selectTopic('${t.code}')" style="${tDone ? 'border-left:3px solid #10b981;' : ''}">
-                  <div class="tni-meta" style="display:flex;justify-content:space-between;align-items:center;">
-                    <span>${t.code} • ${t.books?.[0]?.pages || ''}</span>
-                    <span style="color:${tDone ? '#10b981' : '#38bdf8'};font-weight:700;">${tDone ? 'Өтілді' : qCount + ' Quizizz'}</span>
+                <div style="margin-bottom:12px;">
+                  <div style="font-size:11.5px;font-weight:800;color:#38bdf8;text-transform:uppercase;letter-spacing:0.4px;padding:6px 8px;background:#0b1120;border:1px solid #1e293b;border-radius:6px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
+                    <span>${sec.name}</span>
+                    <span style="color:${secDone === sec.topics.length ? '#10b981' : '#94a3b8'};">${secDone}/${sec.topics.length}</span>
                   </div>
-                  <div class="tni-title">${t.title}</div>
+                  ${sec.topics.map(t => {
+                    const tDone = !!completedTopics[t.code];
+                    const qCount = ((window.UBT_QUIZIZZ && window.UBT_QUIZIZZ[this.selectedSubject]) || []).filter(q => q.topicCode === t.code).length;
+                    return `
+                      <div class="topic-nav-item ${t.code === activeTopic.code ? 'active' : ''}" onclick="App.selectTopic('${t.code}')" style="${tDone ? 'border-left:3px solid #10b981;' : ''}">
+                        <div class="tni-meta" style="display:flex;justify-content:space-between;align-items:center;">
+                          <span>${t.code} • ${t.books?.[0]?.pages || ''}</span>
+                          <span style="color:${tDone ? '#10b981' : '#38bdf8'};font-weight:700;">${tDone ? 'Өтілді' : qCount + ' Quizizz'}</span>
+                        </div>
+                        <div class="tni-title">${t.title}</div>
+                      </div>
+                    `;
+                  }).join("")}
                 </div>
               `;
             }).join("")}
@@ -732,6 +915,14 @@ const App = {
 
         <!-- Main Unified Lesson Page: 1. BOOK -> 2. YOUTUBE VIDEO -> 3. QUIZIZZ TEST -->
         <div class="topic-detail card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+            <button class="btn btn-xs btn-outline" onclick="App.setCurriculumViewMode('sections')">← Барлық бөлімдерге оралу</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${prevTopic ? `<button class="btn btn-xs btn-outline" onclick="App.selectTopic('${prevTopic.code}')">◀ ${prevTopic.code}</button>` : ''}
+              ${nextTopic ? `<button class="btn btn-xs btn-primary" onclick="App.selectTopic('${nextTopic.code}')">Келесі: ${nextTopic.title.split('(')[0].trim()} ▶</button>` : ''}
+            </div>
+          </div>
+
           <div class="td-header" style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;border-bottom:1px solid #1e293b;padding-bottom:14px;margin-bottom:18px;">
             <div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -974,6 +1165,7 @@ const App = {
   selectSubject(subjId) {
     this.selectedSubject = subjId;
     this.selectedTopicCode = window.UBT_CURRICULUM.topics[subjId][0].code;
+    this.curriculumViewMode = "sections";
     this.selectedBookIdx = 0;
     this.inlinePdfDoc = null;
     this.inlinePdfFile = null;
@@ -982,8 +1174,10 @@ const App = {
 
   selectTopic(code) {
     this.selectedTopicCode = code;
+    this.curriculumViewMode = "lesson";
     this.selectedBookIdx = 0;
     this.renderCurriculumView();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   },
 
   selectTopicBook(bookIdx) {
@@ -1286,6 +1480,16 @@ const App = {
       pool = window.UBT_QUESTIONS.filter(q => q.subject === subj);
     }
     this.launchExam(`${topicCode} Тақырыптық Тесті`, "topic", pool);
+  },
+
+  startSectionQuiz(sectionName) {
+    const topicsList = window.UBT_CURRICULUM.topics[this.selectedSubject] || [];
+    const secCodes = new Set(topicsList.filter(t => t.section === sectionName).map(t => t.code));
+    let pool = window.UBT_QUESTIONS.filter(q => secCodes.has(q.topic));
+    if (pool.length < 4) {
+      pool = window.UBT_QUESTIONS.filter(q => q.subject === this.selectedSubject);
+    }
+    this.launchExam(`${sectionName} — Бөлімдік бақылау тесті`, "topic", pool);
   },
 
   startErrorBankQuiz() {
